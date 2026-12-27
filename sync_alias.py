@@ -45,6 +45,7 @@ Usage:
 """
 
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -391,6 +392,63 @@ def find_orphan_alias_images(images_dir, alias_map: Dict[str, Iterable]) -> List
     return [path for _, path in sorted(orphans)]
 
 
+def normalize_name(name: str) -> str:
+    """Same card name, whatever the dashes, quotes and spacing."""
+    return re.sub(r'[^a-z0-9]', '', name.lower())
+
+
+def build_edopro_twin_map(
+    entries: Iterable[Dict],
+    names: Dict[int, str],
+    scopes: Dict[int, int],
+) -> Dict[str, List[int]]:
+    """
+    Map each listed card EDOPro does not know by its id to the ids it has for it.
+
+    The Genesys list resolves a card's id by name, which may be the official id
+    while EDOPro still has the card under its prerelease id, or the other way
+    round. EDOPro then has no picture with the card's points. The id EDOPro
+    uses is treated as an alternate art of the listed card, so it gets the
+    same overlay. Only ids of official printings with the same name count,
+    and never an id that is itself listed.
+
+    Args:
+        entries: The listed cards, as `{'code', 'name'}` dicts.
+        names: Card name (`texts.name`) per id, across all selected databases.
+        scopes: `datas.ot` bitmask per id; an id absent here has no extra bits.
+
+    Returns:
+        A dict of listed card code (as a string) to the EDOPro ids, sorted.
+    """
+    entries = list(entries)
+    listed = {int(entry['code']) for entry in entries}
+    ids_by_name: Dict[str, List[int]] = {}
+    for card_id, name in names.items():
+        ids_by_name.setdefault(normalize_name(name), []).append(card_id)
+
+    twins: Dict[int, Set[int]] = {}
+    for entry in entries:
+        code = int(entry['code'])
+        if code in names:
+            continue
+        for card_id in ids_by_name.get(normalize_name(str(entry.get('name', ''))), []):
+            if card_id in listed or scopes.get(card_id, 0) & ~OT_OFFICIAL:
+                continue
+            twins.setdefault(code, set()).add(card_id)
+
+    return {str(code): sorted(twins[code]) for code in sorted(twins)}
+
+
+def merge_alias_maps(*maps: Dict[str, List[int]]) -> Dict[str, List[int]]:
+    """Union of alias maps, keys in ascending numeric order, values sorted."""
+    merged: Dict[int, Set[int]] = {}
+    for alias_map in maps:
+        for code, ids in alias_map.items():
+            merged.setdefault(int(code), set()).update(int(card_id) for card_id in ids)
+
+    return {str(code): sorted(merged[code]) for code in sorted(merged)}
+
+
 def normalize_listed_codes(
     codes: Iterable[int],
     rows: Iterable[Tuple[int, int]],
@@ -533,7 +591,12 @@ class AliasSynchronizer:
         # fold each one back onto its family before grouping.
         codes = normalize_listed_codes(listed_codes, rows, names, scopes)
 
-        derived = build_alias_map(rows, codes, names, scopes)
+        # A listed card EDOPro knows by another id gets that id as an alias too.
+        entries = genesys_source.load_card_entries(self.cards_path)
+        derived = merge_alias_maps(
+            build_alias_map(rows, codes, names, scopes),
+            build_edopro_twin_map(entries, names, scopes),
+        )
         diff = diff_alias_maps(current, derived)
         orphans = find_orphan_alias_images(self.alias_images_dir, derived)
         alias_json_in_sync = diff['in_sync']
