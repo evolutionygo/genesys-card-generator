@@ -797,3 +797,48 @@ class TestMain:
             sync_alias.main()
 
         assert excinfo.value.code == 1
+
+
+class TestBuildEdoproTwinMap:
+    """Covers the ids EDOPro uses for a listed card it knows by another id."""
+
+    NAMES = {
+        101402094: 'Angelechy Opposition',
+        22984000: 'Mercurium the Living Quicksilver',
+        28904860: 'Angelechy Bastion',
+        555: 'Angelechy Opposition',
+    }
+
+    def test_maps_a_listed_official_id_to_the_prerelease_id_edopro_has(self):
+        entries = [{'code': 86457955, 'name': 'Angelechy Opposition'}]
+
+        result = sync_alias.build_edopro_twin_map(entries, {101402094: 'Angelechy Opposition'}, {})
+
+        assert result == {'86457955': [101402094]}
+
+    def test_maps_a_listed_prerelease_id_to_the_official_id_edopro_has(self):
+        entries = [{'code': 101303084, 'name': 'Mercurium the Living Quicksilver'}]
+
+        result = sync_alias.build_edopro_twin_map(entries, self.NAMES, {})
+
+        assert result == {'101303084': [22984000]}
+
+    def test_leaves_out_cards_edopro_knows_by_the_listed_id(self):
+        entries = [{'code': 28904860, 'name': 'Angelechy Bastion'}]
+
+        assert sync_alias.build_edopro_twin_map(entries, self.NAMES, {}) == {}
+
+    def test_leaves_out_listed_ids_and_unofficial_printings(self):
+        entries = [
+            {'code': 86457955, 'name': 'Angelechy Opposition'},
+            {'code': 101402094, 'name': 'Angelechy Opposition'},
+        ]
+
+        result = sync_alias.build_edopro_twin_map(entries, self.NAMES, {555: 0x4})
+
+        assert result == {}
+
+    def test_merges_with_the_alternate_art_map(self):
+        merged = sync_alias.merge_alias_maps({'2': [5, 3]}, {'1': [9], '2': [4]})
+
+        assert merged == {'1': [9], '2': [3, 4, 5]}

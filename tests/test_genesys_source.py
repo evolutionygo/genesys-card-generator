@@ -106,3 +106,18 @@ class TestLoadCardEntries:
         entries = genesys_source.load_card_entries(conf_path)
 
         assert [entry['code'] for entry in entries] == [83764719, 10443957]
+
+
+def test_strips_the_note_after_a_name_and_marks_edopro_lines(tmp_path: Path):
+    conf = write_conf(tmp_path, '#[Genesys]\n!Genesys\n'
+                      '58916810 3 7 --Crackle Blitzclique | https://yugiohblog.konami.com/x/\n'
+                      '86457955 3 11 --Angelechy Opposition\n'
+                      '101402094 3 11 --Angelechy Opposition | edopro 86457955\n')
+
+    entries = genesys_source.load_card_entries(conf)
+
+    assert entries == [
+        {'code': 58916810, 'points': 7, 'name': 'Crackle Blitzclique'},
+        {'code': 86457955, 'points': 11, 'name': 'Angelechy Opposition'},
+        {'code': 101402094, 'points': 11, 'name': 'Angelechy Opposition', 'edopro_of': 86457955},
+    ]

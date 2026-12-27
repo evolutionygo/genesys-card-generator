@@ -46,6 +46,8 @@ def build_cards_payload(entries: Iterable[Dict]) -> List[Dict]:
         A list of `{'name': str, 'points': int, 'code': int}` dicts sorted by
         card code ascending.
     """
+    # A line that repeats a card under the id EDOPro uses is an alternate art of
+    # that card for this tool: sync_alias.py derives it, so it is no card here.
     cards = [
         {
             'name': str(entry.get('name', '')),
@@ -53,6 +55,7 @@ def build_cards_payload(entries: Iterable[Dict]) -> List[Dict]:
             'code': int(entry['code']),
         }
         for entry in entries
+        if 'edopro_of' not in entry
     ]
 
     return sorted(cards, key=lambda card: card['code'])
@@ -93,6 +96,14 @@ def diff_cards(current: Iterable[Dict], generated: Iterable[Dict]) -> Dict:
         if old_points != new_points:
             changed[code] = (old_points, new_points)
 
+    # A name that differs only by a note it used to carry is rewritten too.
+    renamed: Dict[int, Tuple[str, str]] = {}
+    for code in sorted(set(current_by_code) & set(generated_by_code)):
+        old_name = str(current_by_code[code].get('name', ''))
+        new_name = str(generated_by_code[code].get('name', ''))
+        if old_name != new_name:
+            renamed[code] = (old_name, new_name)
+
     return {
         'added': added,
         'removed': removed,
@@ -100,7 +111,9 @@ def diff_cards(current: Iterable[Dict], generated: Iterable[Dict]) -> Dict:
         'added_count': len(added),
         'removed_count': len(removed),
         'changed_count': len(changed),
-        'in_sync': not added and not removed and not changed,
+        'renamed': renamed,
+        'renamed_count': len(renamed),
+        'in_sync': not added and not removed and not changed and not renamed,
     }
 
 
@@ -193,7 +206,7 @@ class CardSynchronizer:
         print(
             f"📊 Diff: +{diff['added_count']} added, "
             f"-{diff['removed_count']} removed, "
-            f"~{diff['changed_count']} point changes"
+            f"~{diff['changed_count']} point changes, {diff['renamed_count']} renamed"
         )
 
         for code, name in diff['added'].items():

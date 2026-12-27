@@ -237,3 +237,24 @@ class TestCardSynchronizer:
 
         assert diff['added_count'] == 2
         assert (tmp_path / 'cards.json').exists()
+
+
+def test_leaves_edopro_lines_out_of_cards_json():
+    entries = [
+        {'code': 86457955, 'points': 11, 'name': 'Angelechy Opposition'},
+        {'code': 101402094, 'points': 11, 'name': 'Angelechy Opposition', 'edopro_of': 86457955},
+    ]
+
+    assert sync_cards.build_cards_payload(entries) == [
+        {'name': 'Angelechy Opposition', 'points': 11, 'code': 86457955},
+    ]
+
+
+def test_a_name_that_lost_its_note_is_drift():
+    current = [{'name': 'Crackle Blitzclique | https://yugiohblog.konami.com/x/', 'points': 7, 'code': 58916810}]
+    generated = [{'name': 'Crackle Blitzclique', 'points': 7, 'code': 58916810}]
+
+    diff = sync_cards.diff_cards(current, generated)
+
+    assert diff['renamed_count'] == 1
+    assert diff['in_sync'] is False

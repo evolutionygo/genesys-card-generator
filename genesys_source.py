@@ -18,13 +18,20 @@ and every consumer gets the same normalized entries.
 Only the `!Genesys` section of the `.conf` counts: lines starting with `#` are
 comments, a line without the `--` name separator is skipped, and the left side
 must split into exactly three columns.
+
+A name may carry a note after ` | `: the blog post a value came from, or
+`edopro <id>` on a line that only repeats a listed card under the id EDOPro
+uses for it. The note is not part of the name; an `edopro` line is returned
+with `edopro_of`, the listed id it stands for.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Dict, List
 
 GENESYS_SECTION = '!Genesys'
+EDOPRO_NOTE = re.compile(r'^edopro (\d+)$')
 CONF_SUFFIX = '.conf'
 
 
@@ -78,12 +85,17 @@ def _load_conf_entries(conf_path: Path) -> List[Dict]:
                 continue
 
             code, _copies, points = parts
+            name, _, note = name.partition(' | ')
             try:
-                entries.append({
+                entry = {
                     'code': int(code),
                     'points': int(points),
                     'name': name.strip(),
-                })
+                }
+                edopro = EDOPRO_NOTE.match(note.strip())
+                if edopro:
+                    entry['edopro_of'] = int(edopro.group(1))
+                entries.append(entry)
             except ValueError:
                 print(f"⚠️  Ignoring malformed Genesys list line: {line}")
                 continue
@@ -112,7 +124,8 @@ def _load_json_entries(json_path: Path) -> List[Dict]:
         entries.append({
             'code': int(card['code']),
             'points': int(card.get('points', 0)),
-            'name': str(card.get('name', '')),
+            # A copy written before notes were stripped still carries them.
+            'name': str(card.get('name', '')).partition(' | ')[0].strip(),
         })
 
     return entries
